@@ -90,3 +90,8 @@ desc = "Diff two selected Excel files in a new WezTerm pane"
 on = [ "X", "P", "v" ]
 run = "plugin exceldiff vcs --pane"
 desc = "Diff against the committed revision in a new WezTerm pane"
+
+[[mgr.prepend_keymap]]
+on = [ "<Enter>" ]
+run = "plugin embterm-open"
+desc = "Open in Emacs when running inside EmbTerm (otherwise fall back to yazi's opener)"
