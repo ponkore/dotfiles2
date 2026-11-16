@@ -48,5 +48,8 @@ zmodule zsh-users/zsh-history-substring-search
 zmodule zsh-users/zsh-autosuggestions
 # }}} End configuration added by Zim install
 
-zmodule olets/zsh-abbr
+# zsh-abbr は起動時には読まない（.zshrc が最初のプロンプトの後で読む）。
+# 読み込みに 52 ms かかり、プロンプトより前に払う理由が無いため。
+# ZSH_ABBR_EAGER=1 を置けば従来どおり起動時に読む。
+zmodule olets/zsh-abbr --if '[[ -n $ZSH_ABBR_EAGER ]]'
 zmodule fzf

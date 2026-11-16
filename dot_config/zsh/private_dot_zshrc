@@ -128,6 +128,51 @@ for key ('j') bindkey -M vicmd ${key} history-substring-search-down
 unset key
 # }}} End configuration added by Zim install
 
+#
+# zsh-abbr (最初のプロンプトを出した後に読む)
+#
+# .zimrc で --if を付けて起動時には読ませていない。読み込みに実測 52 ms
+# かかり、うち 28 ms は abbreviations の 18 行ぶん `abbr` を呼ぶコスト
+# (v5.0.1 の _abbr:util_add は 1 回ごとにコマンド置換でサブシェルを起こす)。
+# 略語の展開はキーを打ってからの話なので、プロンプトより前に払う理由が無い。
+#
+# zle-line-init はプロンプトを出した後・最初のキーを読む前に走るので、
+# 略語は 1 つ目のコマンドから使える（打ち始めが早くてもキーは tty が溜める）。
+# ZLE を使わない呼び出し（`zsh -c`。Emacs の exec-path-from-shell の
+# 取り直しもこれ）では読まれないので、そちらは丸ごと 52 ms 速くなる。
+#
+# 従来どおり起動時に読みたいときは ZSH_ABBR_EAGER=1 を環境に置く。
+#
+if [[ -z $ZSH_ABBR_EAGER && -e ${ZIM_HOME}/modules/zsh-abbr/zsh-abbr.zsh ]]; then
+    _zsh_abbr_load() {
+        # ABBR_SOURCE_PATH は zsh-abbr 自身しか設定しないので、二重読み込みの
+        # 判定に使う（_abbr は補完関数と名前が衝突する）。
+        (( $+ABBR_SOURCE_PATH )) && return 0
+        source ${ZIM_HOME}/modules/zsh-abbr/zsh-abbr.zsh
+
+        # 【重要】zsh-autosuggestions は最初の precmd で「その時点に在る
+        # widget」を全部 wrap する。ZSH_AUTOSUGGEST_MANUAL_REBIND=1 なので
+        # 1 回だけで、後から来た abbr-expand-* は wrap されない。張り直さないと
+        # Enter で確定したときに候補が消えないままになる（実測 8 ms）。
+        (( $+functions[_zsh_autosuggest_bind_widgets] )) && _zsh_autosuggest_bind_widgets
+    }
+
+    # プロンプトを出した後、最初のキーを読む前に 1 回だけ走る。
+    _zsh_abbr_lazy_load() {
+        add-zle-hook-widget -d line-init _zsh_abbr_lazy_load
+        _zsh_abbr_load
+    }
+    autoload -Uz add-zle-hook-widget
+    add-zle-hook-widget line-init _zsh_abbr_lazy_load
+
+    # ZLE が始まる前に `abbr` を呼ばれたとき用（スクリプトなど）。
+    abbr() {
+        unfunction abbr
+        _zsh_abbr_load
+        abbr "$@"
+    }
+fi
+
 # zimfw の environment モジュールが設定する AUTO_PUSHD を無効化
 unsetopt AUTO_PUSHD
 
@@ -183,17 +228,78 @@ if [ -d $HOME/.go ]; then
 fi
 
 #
-# nvm
+# nvm (遅延ロード)
+#
+# nvm.sh の source は実測 282 ms（zprof。.zshrc 全体 640 ms の 44%）。
+# 中身は nvm_auto が既定バージョンを有効化するだけで、環境に与える影響は
+# PATH / MANPATH / NVM_DIR / NVM_BIN / NVM_INC の 5 つしかない（source の
+# 前後で env の差分を取って確認）。そこで起動時はその 5 つを自分で組み立て、
+# nvm 本体は `nvm` を実際に呼んだときに読む。node / npm / npx は PATH に
+# 載るので即使える。
+#
+# 注意: 手で PATH に足した後から nvm.sh を source しても二重にはならない
+# （nvm use が既存の nvm のパスを剥がしてから足し直す。実測済み）。
 #
 if [ -d $HOME/.nvm ]; then
+    export NVM_DIR=$HOME/.nvm
     if [ -d "/opt/homebrew/opt/nvm" ]; then
-        [ -s "/opt/homebrew/opt/nvm/nvm.sh" ] && . "/opt/homebrew/opt/nvm/nvm.sh"  # This loads nvm
-        [ -s "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm" ] && . "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm"  # This loads nvm bash_completion
+        _nvm_sh=/opt/homebrew/opt/nvm/nvm.sh
+        _nvm_completion=/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm
     else
         export NVM_DIR=$HOME/.config/nvm
-        [ -s $NVM_DIR/nvm.sh ] && . $NVM_DIR/nvm.sh  # This loads nvm
-        [ -s $NVM_DIR/bash_completion ] && . $NVM_DIR/bash_completion  # This loads nvm bash_completion
+        _nvm_sh=$NVM_DIR/nvm.sh
+        _nvm_completion=$NVM_DIR/bash_completion
     fi
+
+    # ~/.nvm/alias/default を辿って、実在するバージョンディレクトリ名を返す。
+    # 中身は "24" や "lts/*" のような部分指定なので、エイリアスの連鎖を辿った
+    # 上で前方一致の最も新しいものを選ぶ（nvm と同じ規則）。
+    _nvm_default_version() {
+        local target depth=0
+        [ -r $NVM_DIR/alias/default ] || return 1
+        target=$(cat $NVM_DIR/alias/default)
+        while [ -r "$NVM_DIR/alias/$target" ] && [ $depth -lt 5 ]; do
+            target=$(cat "$NVM_DIR/alias/$target")
+            depth=$((depth + 1))
+        done
+        case $target in
+            node|stable|'') target='' ;;   # 最新を使う
+            v*) ;;
+            *) target=v$target ;;
+        esac
+        local -a dirs
+        dirs=($NVM_DIR/versions/node/${target}*(/N))
+        (( $#dirs )) || return 1
+        dirs=(${(On)dirs})                 # 数値を見た降順
+        print -r -- ${dirs[1]:t}
+    }
+
+    _nvm_version=$(_nvm_default_version)
+    if [ -n "$_nvm_version" ]; then
+        # nvm_auto が設定するものと同じ 5 つ（NVM_CD_FLAGS は nvm の内部用なので
+        # 置かない）。遅延ロードが走った時点で nvm 自身が上書きする。
+        export NVM_BIN=$NVM_DIR/versions/node/$_nvm_version/bin
+        export NVM_INC=$NVM_DIR/versions/node/$_nvm_version/include/node
+        export PATH=$NVM_BIN:$PATH
+        export MANPATH=$NVM_DIR/versions/node/$_nvm_version/share/man:$MANPATH
+
+        # `nvm` を呼んだときに初めて本体を読む。パスは eval で埋め込んで
+        # おく（_nvm_sh を参照する形にすると、その変数を消せなくなる）。
+        # 自分を消してから読まないと、nvm.sh が定義する本物の nvm が
+        # この関数に隠されたままになる。
+        eval "nvm() {
+            unset -f nvm
+            [ -s '$_nvm_sh' ] && . '$_nvm_sh'
+            [ -s '$_nvm_completion' ] && . '$_nvm_completion'
+            nvm \"\$@\"
+        }"
+    elif [ -s $_nvm_sh ]; then
+        # 既定バージョンが分からないときは素直に読む（遅いが正しい）。
+        . $_nvm_sh
+        [ -s $_nvm_completion ] && . $_nvm_completion
+    fi
+    unset _nvm_version _nvm_sh _nvm_completion
+    unset -f _nvm_default_version
 
     # tabtab source for serverless package
     # uninstall by removing these lines or running `tabtab uninstall serverless`
