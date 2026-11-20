@@ -488,4 +488,30 @@ unset _bw_sock
 # 起動直後の $? が 1 になる (実測)。if なら 0 で終わる
 if [[ $TERM_PROGRAM == EmbTerm ]]; then
     source ~/.emacs.d/embterm/etc/embterm.zsh
+
+    #
+    # C-k などで切り取った文字列を OSC 52 で EmbTerm に渡す (EmbTerm の Issue #11 の調べもの。
+    # EmbTerm の docs/notes/gh11-ck-cy.md の §5)
+    #
+    # ZLE の kill 系のウィジェットを包み、切り取った $CUTBUFFER を base64 にして OSC 52 で出す。
+    # EmbTerm は受けて kill-ring (と interprogram-cut-function 経由でクリップボード) に入れるので、
+    # 端末の中で切り取ったものを Emacs の別のバッファや他のアプリに貼れる。
+    #
+    # zsh の中だけで済む切り取り・貼り付け (C-k → C-y、M-y) は、C-y が端末に届くので元から閉じている
+    # (EmbTerm の #11 で C-y を端末へ送るようにした)。こちらは「端末の外へ持ち出す」ためのもの。
+    #
+    # 【注意】C-k するたびに Emacs の kill-ring と macOS のクリップボードが上書きされる。
+    #
+    # zle -f kill は、C-k を続けて押したときに $CUTBUFFER へ追記される挙動を保つために要る
+    # (zsh-workers 2015/msg02627)。zle .<名前> で元のウィジェットを呼ぶ
+    _embterm_osc52_copy() {
+        [[ -n $1 ]] || return 0
+        printf '\033]52;c;%s\a' "$(printf '%s' "$1" | base64 | tr -d '\n')"
+    }
+    for _embterm_w in kill-line backward-kill-line kill-whole-line kill-word \
+                      backward-kill-word kill-region copy-region-as-kill kill-buffer; do
+        eval "_embterm_osc52_${_embterm_w}() { zle .${_embterm_w}; zle -f kill; _embterm_osc52_copy \"\$CUTBUFFER\" }"
+        zle -N ${_embterm_w} _embterm_osc52_${_embterm_w}
+    done
+    unset _embterm_w
 fi
