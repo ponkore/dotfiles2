@@ -1,0 +1,8 @@
+#
+# homebrew
+# ログインシェルなら対話・非対話を問わず読まれるので、rex run / rex split に渡したコマンドや
+# 非対話スクリプトからも Homebrew のコマンドが使えるようにここで設定する
+#
+if [ -x /opt/homebrew/bin/brew ]; then
+    eval "$(/opt/homebrew/bin/brew shellenv)"
+fi

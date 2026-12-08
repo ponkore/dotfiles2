@@ -209,9 +209,12 @@ fi
 #
 # homebrew
 #
-if [ -d "/opt/homebrew" ]; then
-    PATH=/opt/homebrew/bin:$PATH
-    eval "$(/opt/homebrew/bin/brew shellenv)"
+# 本体の設定は .zprofile。ここでは次の2点だけを行う
+#  - .zprofile が読まれない非ログインシェル向けの保険
+#  - 上の path_helper で /usr/bin などより後ろに回されるので、先頭に戻す
+if [ -x /opt/homebrew/bin/brew ]; then
+    [ -z "$HOMEBREW_PREFIX" ] && eval "$(/opt/homebrew/bin/brew shellenv)"
+    path=(/opt/homebrew/bin /opt/homebrew/sbin ${path:#/opt/homebrew/(bin|sbin)})
 fi
 
 #
