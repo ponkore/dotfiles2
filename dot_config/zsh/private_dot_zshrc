@@ -457,11 +457,6 @@ function claude() {
 }
 
 #
-# LM Studio CLI (lms)
-#
-export PATH="$PATH:/Users/masao/.lmstudio/bin"
-
-#
 # zoxide
 #
 eval "$(zoxide init zsh)"

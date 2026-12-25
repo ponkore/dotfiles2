@@ -174,10 +174,6 @@ fi
 # hub command completion
 [ -f $HOME/etc/hub.bash_completion.sh ] && . $HOME/etc/hub.bash_completion.sh
 
-# Added by LM Studio CLI (lms)
-export PATH="$PATH:$HOME/.lmstudio/bin"
-# End of LM Studio CLI section
-
 # aliases
 command -v exa   1>/dev/null 2>&1 && alias ls='exa'
 command -v rg    1>/dev/null 2>&1 && alias rg='rg -p'
@@ -207,8 +203,4 @@ alias dphpunit='docker exec -w /home/fwdss/fwdsalessupport -it v1_develop_fwdss_
 
 [ -f ~/.fzf.bash ] && source ~/.fzf.bash
 # .cargo/env は L85 で存在チェック付きで読み込み済み（未インストール時のエラーを防ぐため重複行を削除）
-
-# Added by LM Studio CLI (lms)
-export PATH="$PATH:/Users/masao/.lmstudio/bin"
-# End of LM Studio CLI section
 
