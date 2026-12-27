@@ -214,6 +214,7 @@ fi
 #  - 上の path_helper で /usr/bin などより後ろに回されるので、先頭に戻す
 if [ -x /opt/homebrew/bin/brew ]; then
     [ -z "$HOMEBREW_PREFIX" ] && eval "$(/opt/homebrew/bin/brew shellenv)"
+    typeset +x FPATH  # shellenv が付ける export を外す（理由は .zprofile）
     path=(/opt/homebrew/bin /opt/homebrew/sbin ${path:#/opt/homebrew/(bin|sbin)})
 fi
 
